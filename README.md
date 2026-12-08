@@ -17,6 +17,7 @@ In the CNC, *Klogproc* replaced LogStash as a less resource-hungry alternative. 
 
 | Name       | config code | versions | scripting | note                       |
 |------------|-------------|----------|-----------|----------------------------|
+| AI-Detector | ai-detector | :x: | :x: | CNC's AI-generated text detector (JSONL log) |
 | Akalex     | akalex      | :x: | :x: | a Shiny app with a custom log (:asterisk:)     |
 | APIGuard   | apiguard    | :x: | :x: | CNC's internal API proxy and watchdog |
 | Calc       | calc        | :x: | :x: | a Shiny app with a custom log (:asterisk:)     |
