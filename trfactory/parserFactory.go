@@ -27,6 +27,7 @@ import (
 
 	"klogproc/servicelog/apiguard"
 
+	"klogproc/servicelog/aidetector"
 	"klogproc/servicelog/korpusdb"
 	"klogproc/servicelog/kwords"
 	"klogproc/servicelog/kwords2"
@@ -291,6 +292,16 @@ func (parser *VLOLineParser) ParseLine(s string, lineNum int64) (storage.InputRe
 
 // ------------------------------------
 
+type AIDetectorLineParser struct {
+	lp *aidetector.LineParser
+}
+
+func (parser *AIDetectorLineParser) ParseLine(s string, lineNum int64) (storage.InputRecord, error) {
+	return parser.lp.ParseLine(s, lineNum)
+}
+
+// ------------------------------------
+
 // NewLineParser creates a parser for individual lines of a respective appType
 func NewLineParser(appType string, version string, appErrRegister storage.AppErrorRegister) (storage.LineParser, error) {
 	switch appType {
@@ -370,6 +381,8 @@ func NewLineParser(appType string, version string, appErrRegister storage.AppErr
 		return &mquerySRULineParser{lp: &mquerysru.LineParser{}}, nil
 	case storage.AppTypeVLO:
 		return &VLOLineParser{lp: &vlo.LineParser{}}, nil
+	case storage.AppTypeAIDetector:
+		return &AIDetectorLineParser{lp: aidetector.NewLineParser(appErrRegister)}, nil
 	default:
 		return nil, fmt.Errorf("Parser not found for application type %s", appType)
 	}

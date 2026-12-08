@@ -17,6 +17,7 @@ package trfactory
 import (
 	"fmt"
 
+	"klogproc/servicelog/aidetector"
 	"klogproc/servicelog/apiguard"
 	apiguardKontext018 "klogproc/servicelog/apiguard-kontext018"
 	apiguardKwords "klogproc/servicelog/apiguard-kwords"
@@ -170,6 +171,8 @@ func GetStaticLogTransformer(
 		return &mquerysru.Transformer{}, nil
 	case storage.AppTypeVLO:
 		return &vlo.Transformer{}, nil
+	case storage.AppTypeAIDetector:
+		return &aidetector.Transformer{}, nil
 	default:
 		return nil, fmt.Errorf("cannot find log transformer for app type %s", appType)
 	}

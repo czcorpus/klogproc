@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"klogproc/servicelog/aidetector"
 	"klogproc/servicelog/apiguard"
 	"klogproc/servicelog/kontext013"
 	"klogproc/servicelog/kontext015"
@@ -28,6 +29,7 @@ import (
 	"reflect"
 	"text/template"
 
+	aidetectorCore "github.com/czcorpus/klogproc-core/storage/aidetector"
 	apiguardCore "github.com/czcorpus/klogproc-core/storage/apiguard"
 	k013Core "github.com/czcorpus/klogproc-core/storage/kontext013"
 	k015Core "github.com/czcorpus/klogproc-core/storage/kontext015"
@@ -343,6 +345,8 @@ func generateLuaStub(appType, version string) error {
 		src, err = generateLuaStubForType(&mquerysru.InputRecord{}, &mquerySRUCore.OutputRecord{})
 	case storage.AppTypeVLO:
 		src, err = generateLuaStubForType(&vlo.InputRecord{}, &vloCore.OutputRecord{})
+	case storage.AppTypeAIDetector:
+		src, err = generateLuaStubForType(&aidetector.InputRecord{}, &aidetectorCore.OutputRecord{})
 	default:
 		return fmt.Errorf("failed to create Lua script stub: unknown application '%s'", version)
 	}
