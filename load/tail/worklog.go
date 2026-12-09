@@ -23,6 +23,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -39,12 +40,24 @@ const (
 	worklogAutosaveInterval = 30 * time.Second
 )
 
-// WorklogRecord provides log reading position info for all configured apps
+// readerIDSeparator separates appType and file path in a reader ID
+const readerIDSeparator = "@"
+
+// WorklogRecord provides log reading position info for all configured
+// readers (keyed by reader ID - see ReaderID)
 type WorklogRecord = map[string]storage.LogRange
+
+// ReaderID creates a worklog key for a file tail processor. Because
+// a single file can be read by multiple processors (apps), the key
+// must contain both the app type and the file path.
+func ReaderID(processor FileTailProcessor) string {
+	return processor.AppType() + readerIDSeparator + processor.FilePath()
+}
 
 // Worklog provides functions to store/retrieve information about
 // file reading operations to be able to continue in case of an
-// interruption/error. Worklog can handle incoming status updates
+// interruption/error. Records are stored per reader (see ReaderID),
+// i.e. multiple readers of a single file have independent positions. Worklog can handle incoming status updates
 // even if they arrive out of order - which is rather a typical
 // situation (e.g. ignored lines are confirmed sooner that the ones
 // send to Elastic).
@@ -84,11 +97,27 @@ func (w *Worklog) Init(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("failed to initialize tail worklog: %w", err)
 			}
+			w.dropLegacyKeys()
 		}
 	}
 	w.initialized = true
 	w.goAutosave(ctx)
 	return nil
+}
+
+// dropLegacyKeys removes records stored by older versions of klogproc
+// which used plain file paths as keys (i.e. positions of multiple readers
+// of the same file were mixed together). Affected readers will start
+// from the beginning of their files.
+func (w *Worklog) dropLegacyKeys() {
+	for _, k := range w.rec.Keys() {
+		if !strings.Contains(k, readerIDSeparator) {
+			log.Warn().
+				Str("key", k).
+				Msg("dropping legacy (path-only) worklog record - the reader will start from the beginning")
+			w.rec.Delete(k)
+		}
+	}
 }
 
 func (w *Worklog) Reset() error {
@@ -146,19 +175,19 @@ func shouldReplace(curr, incoming storage.LogRange) bool {
 
 // applyUpdate synchronously applies an update request to the worklog.
 // Once it returns, the change is visible via GetData.
-func (w *Worklog) applyUpdate(filePath string, value storage.LogRange) {
+func (w *Worklog) applyUpdate(readerID string, value storage.LogRange) {
 	w.updMutex.Lock()
 	defer w.updMutex.Unlock()
-	curr := w.rec.Get(filePath)
+	curr := w.rec.Get(readerID)
 	if curr.Inode != value.Inode {
 		log.Warn().
-			Str("file", filePath).
+			Str("reader", readerID).
 			Int64("currInode", curr.Inode).
 			Int64("newInode", value.Inode).
 			Msgf("inode of a processed log file has changed - switching")
 	}
 	if shouldReplace(curr, value) {
-		w.rec.Set(filePath, value)
+		w.rec.Set(readerID, value)
 	}
 }
 
@@ -210,20 +239,21 @@ func (w *Worklog) save() error {
 	return nil
 }
 
-// UpdateFileInfo adds individual app reading position info. Please
+// UpdateFileInfo adds individual reader's reading position info. Please
 // note that this does not save the worklog.
-func (w *Worklog) UpdateFileInfo(filePath string, logPosition storage.LogRange) {
-	w.applyUpdate(filePath, logPosition)
+func (w *Worklog) UpdateFileInfo(readerID string, logPosition storage.LogRange) {
+	w.applyUpdate(readerID, logPosition)
 }
 
-// ResetFile sets a zero seek and line for a new or an existing file.
+// ResetFile sets a zero seek and line for a new or an existing reader
+// of the file filePath.
 // Returns an inode of a respective file and a possible error
-func (w *Worklog) ResetFile(filePath string) (int64, error) {
+func (w *Worklog) ResetFile(readerID, filePath string) (int64, error) {
 	inode, _, err := fsop.GetFileProps(filePath)
 	if err != nil {
 		return -1, err
 	}
-	w.applyUpdate(filePath, storage.LogRange{
+	w.applyUpdate(readerID, storage.LogRange{
 		Inode:     inode,
 		SeekStart: 0,
 		SeekEnd:   0,
@@ -232,9 +262,9 @@ func (w *Worklog) ResetFile(filePath string) (int64, error) {
 	return inode, nil
 }
 
-// GetData retrieves reading info for a provided app
-func (w *Worklog) GetData(filePath string) storage.LogRange {
-	v, ok := w.rec.GetWithTest(filePath)
+// GetData retrieves reading info for a provided reader
+func (w *Worklog) GetData(readerID string) storage.LogRange {
+	v, ok := w.rec.GetWithTest(readerID)
 	if ok {
 		return v
 	}

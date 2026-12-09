@@ -22,6 +22,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -69,6 +70,24 @@ func (fc *FileConf) GetScriptPath() string {
 
 func (fc *FileConf) GetPath() string {
 	return fc.Path
+}
+
+// ReaderID returns an identifier of a reader configured by this FileConf.
+// It is the same value as ReaderID(processor) for a processor created
+// from this configuration.
+func (fc *FileConf) ReaderID() string {
+	return fc.AppType + readerIDSeparator + filepath.Clean(fc.Path)
+}
+
+// BufferStateID returns an identifier for the log buffer's persistent state.
+// For a shared buffer, the buffer ID is used (all the readers share the state),
+// otherwise, the reader ID is used (multiple readers of the same file have
+// their own buffers).
+func (fc *FileConf) BufferStateID() string {
+	if fc.Buffer != nil && fc.Buffer.IsShared() {
+		return "buffer:" + fc.Buffer.ID
+	}
+	return fc.ReaderID()
 }
 
 func (fc *FileConf) Validate() error {
@@ -216,23 +235,30 @@ type FileTailProcessor interface {
 
 func initReaders(processors []FileTailProcessor, worklog *Worklog) ([]*FileTailReader, error) {
 	readers := make([]*FileTailReader, len(processors))
+	usedIDs := make(map[string]bool)
 	for i, processor := range processors {
-		wlItem := worklog.GetData(processor.FilePath())
+		rdrID := ReaderID(processor)
+		if usedIDs[rdrID] {
+			return readers, fmt.Errorf(
+				"duplicate tail reader %s (the same appType reads the same file more than once)", rdrID)
+		}
+		usedIDs[rdrID] = true
+		wlItem := worklog.GetData(rdrID)
 		log.Info().Msgf("Found log file %s", processor.FilePath())
 		if wlItem.Inode > -1 {
-			log.Info().Msgf("Found worklog for %s: %v", processor.FilePath(), wlItem)
+			log.Info().Msgf("Found worklog for %s: %v", rdrID, wlItem)
 
 		} else {
-			log.Warn().Msgf("no worklog for %s - creating a new one...", processor.FilePath())
-			inode, err := worklog.ResetFile(processor.FilePath())
+			log.Warn().Msgf("no worklog for %s - creating a new one...", rdrID)
+			inode, err := worklog.ResetFile(rdrID, processor.FilePath())
 			if err != nil {
 				return readers, err
 			}
-			log.Info().Msgf("... added a worklog record for %s, inode: %d", processor.FilePath(), inode)
+			log.Info().Msgf("... added a worklog record for %s, inode: %d", rdrID, inode)
 		}
 		rdr, err := NewReader(
 			processor,
-			worklog.GetData(processor.FilePath()),
+			worklog.GetData(rdrID),
 		)
 		if err != nil {
 			return readers, err
@@ -264,7 +290,9 @@ func GoRun(
 
 		sum := sha1.New()
 		for _, v := range conf.Files {
-			if _, err := sum.Write([]byte(v.Path)); err != nil {
+			// note: worklog records are per reader (appType + path),
+			// so the worklog file identity reflects that too
+			if _, err := sum.Write([]byte(v.AppType + readerIDSeparator + v.Path)); err != nil {
 				log.Error().Err(err).Send()
 				errChan <- err
 				return
@@ -300,6 +328,7 @@ func GoRun(
 				wg.Add(len(readers))
 				for _, reader := range readers {
 					go func(ctx2 context.Context, rdr *FileTailReader) {
+						rdrID := ReaderID(rdr.Processor())
 						actionChan, writer := rdr.Processor().OnCheckStart()
 						go func(ctx3 context.Context) {
 							for {
@@ -314,9 +343,9 @@ func GoRun(
 										if tAction.Error != nil {
 											log.Error().Err(tAction.Error).Msg("Failed to write data to one of target databases")
 										}
-										worklog.UpdateFileInfo(tAction.FilePath, tAction.Position)
+										worklog.UpdateFileInfo(rdrID, tAction.Position)
 									case save.IgnoredItemMsg:
-										worklog.UpdateFileInfo(tAction.FilePath, tAction.Position)
+										worklog.UpdateFileInfo(rdrID, tAction.Position)
 									}
 								case <-ctx.Done():
 									log.Warn().
@@ -328,7 +357,7 @@ func GoRun(
 								}
 							}
 						}(ctx2)
-						prevPos := worklog.GetData(rdr.processor.FilePath())
+						prevPos := worklog.GetData(rdrID)
 						rdr.ApplyNewContent(ctx2, rdr.Processor(), writer, prevPos)
 						rdr.Processor().OnCheckStop(writer)
 					}(ctx, reader)

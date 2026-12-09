@@ -23,6 +23,7 @@ import (
 	"klogproc/notifications"
 	"klogproc/trfactory"
 	"os/signal"
+	"path/filepath"
 	"reflect"
 	"syscall"
 	"time"
@@ -145,7 +146,7 @@ func runBatchAction(
 			conf.LogFiles.Buffer,
 			options.worklogReset,
 			conf.LogFiles.LogBufferStateDir,
-			conf.LogFiles.SrcPath,
+			conf.LogFiles.AppType+"@"+filepath.Clean(conf.LogFiles.SrcPath),
 			stateFactory,
 		)
 
