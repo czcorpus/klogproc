@@ -21,6 +21,7 @@ import (
 	"klogproc/servicelog/shiny"
 	"klogproc/servicelog/ske"
 	"klogproc/servicelog/syd"
+	"klogproc/servicelog/timeline"
 	"klogproc/servicelog/treq"
 	"klogproc/servicelog/vlo"
 	"klogproc/servicelog/wag06"
@@ -46,6 +47,7 @@ import (
 	shinyCore "github.com/czcorpus/klogproc-core/storage/shiny"
 	skeCore "github.com/czcorpus/klogproc-core/storage/ske"
 	sydCore "github.com/czcorpus/klogproc-core/storage/syd"
+	timelineCore "github.com/czcorpus/klogproc-core/storage/timeline"
 	treqCore "github.com/czcorpus/klogproc-core/storage/treq"
 	vloCore "github.com/czcorpus/klogproc-core/storage/vlo"
 	wag06Core "github.com/czcorpus/klogproc-core/storage/wag06"
@@ -347,6 +349,8 @@ func generateLuaStub(appType, version string) error {
 		src, err = generateLuaStubForType(&vlo.InputRecord{}, &vloCore.OutputRecord{})
 	case storage.AppTypeAIDetector:
 		src, err = generateLuaStubForType(&aidetector.InputRecord{}, &aidetectorCore.OutputRecord{})
+	case storage.AppTypeTimeline:
+		src, err = generateLuaStubForType(&timeline.InputRecord{}, &timelineCore.OutputRecord{})
 	default:
 		return fmt.Errorf("failed to create Lua script stub: unknown application '%s'", version)
 	}
