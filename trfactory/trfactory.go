@@ -135,7 +135,7 @@ func GetStaticLogTransformer(
 		case storage.AppVersionMapka2:
 			return mapka2.NewTransformer(anonymousUsers), nil
 		case storage.AppVersionMapka3:
-			return mapka3.NewTransformer(bufferConf, anonymousUsers, realtimeClock), nil
+			return mapka3.NewTransformer(bufferConf, anonymousUsers), nil
 		default:
 			return nil, fmt.Errorf("cannot create transformer, unsupported Mapka version: %s", version)
 		}
