@@ -61,6 +61,9 @@ func (t *Transformer) Transform(
 }
 
 func (t *Transformer) HistoryLookupItems() int {
+	if t.bufferConf == nil {
+		return 0
+	}
 	return t.bufferConf.HistoryLookupItems
 }
 
@@ -71,16 +74,51 @@ func (t *Transformer) Preprocess(
 	return t.analyzer.Preprocess(rec, prevRecs), nil
 }
 
+// pageLoadRequests describes requests Mapka sends when the map is loaded
+// (with no user interaction). A session consisting only of these requests
+// is not reported as a query.
+var pageLoadRequests = map[string]int{"Marker": 3, "Polygon": 1}
+
+// isPageLoadOnly tests whether a session's requests (message => count)
+// are just the ones produced by the map's initial load.
+func isPageLoadOnly(kinds map[string]int) bool {
+	if len(kinds) != len(pageLoadRequests) {
+		return false
+	}
+	for k, v := range pageLoadRequests {
+		if kinds[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
 // NewTransformer is a default constructor for the Transformer.
-// It also loads user ID map from a configured file (if exists).
+// Records are clustered incrementally (see clustering.IncrementalAnalyzer):
+// each record produces an "interaction" record and once a client's session
+// is large enough, the session's first record is re-emitted as a query
+// (`isQuery: true`, `clusterSize`) - always with the same ID so the storage
+// keeps only the last version.
+// Sessions consisting only of the map's initial load requests are not
+// reported as queries.
 func NewTransformer(
 	bufferConf *logbuffer.BufferConf,
 	anonymousUsers []int,
-	realtimeClock bool,
 ) *Transformer {
 	return &Transformer{
 		bufferConf:     bufferConf,
 		anonymousUsers: anonymousUsers,
-		analyzer:       clustering.NewAnalyzer[*InputRecord]("mapka", bufferConf, realtimeClock),
+		analyzer: clustering.NewIncrementalAnalyzer(
+			storage.AppTypeMapka,
+			bufferConf,
+			clustering.WithClusterFilter(clustering.ClusterFilter{
+				MemberKind: func(rec storage.InputRecord) string {
+					return rec.(*InputRecord).Message
+				},
+				Accept: func(kinds map[string]int) bool {
+					return !isPageLoadOnly(kinds)
+				},
+			}),
+		),
 	}
 }
