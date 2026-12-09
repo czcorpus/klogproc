@@ -90,7 +90,7 @@ func (w *Worklog) Init(ctx context.Context) error {
 			}
 		}
 	}
-	w.updRequests = make(chan updateRequest)
+	w.updRequests = make(chan updateRequest, 2)
 	w.initialized = true
 	w.goAutosave(ctx)
 	w.goReadRequests(ctx)

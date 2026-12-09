@@ -33,6 +33,7 @@ In the CNC, *Klogproc* replaced LogStash as a less resource-hungry alternative. 
 | QuitaUP    | quita-up    | :x: | :x: | a Shiny app with a custom log (:asterisk:)     |
 | SkE        | ske         | :x: | :x: | using Nginx/Apache access log         |
 | SyD        | syd         | :x: | :x: | a custom app log                      |
+| Timeline   | timeline    | :x: | :x: | a Shiny app; user actions are reconstructed from the MQuery log (JSONL) |
 | Treq       | treq        | current, `v1-api` | :white_check_mark: | a custom app log                      |
 | WaG        | wag         | `0.6`, `0.7` | :white_check_mark: | web access log, currently without user credentials  |
 

@@ -39,6 +39,7 @@ import (
 	"klogproc/servicelog/shiny"
 	"klogproc/servicelog/ske"
 	"klogproc/servicelog/syd"
+	"klogproc/servicelog/timeline"
 	"klogproc/servicelog/treq"
 	"klogproc/servicelog/treqapi"
 	"klogproc/servicelog/vlo"
@@ -173,6 +174,8 @@ func GetStaticLogTransformer(
 		return &vlo.Transformer{}, nil
 	case storage.AppTypeAIDetector:
 		return &aidetector.Transformer{}, nil
+	case storage.AppTypeTimeline:
+		return timeline.NewTransformer(timeline.DefaultMaxGap), nil
 	default:
 		return nil, fmt.Errorf("cannot find log transformer for app type %s", appType)
 	}
