@@ -286,7 +286,7 @@ func newTailProcessor(
 					tailConf.Buffer,
 					options.worklogReset,
 					conf.LogTail.LogBufferStateDir,
-					tailConf.Path,
+					tailConf.BufferStateID(),
 					stateFactory,
 				)
 				logBuffers[tailConf.Buffer.ID] = buffStorage
@@ -297,7 +297,7 @@ func newTailProcessor(
 				tailConf.Buffer,
 				options.worklogReset,
 				conf.LogTail.LogBufferStateDir,
-				tailConf.Path,
+				tailConf.BufferStateID(),
 				stateFactory,
 			)
 		}
