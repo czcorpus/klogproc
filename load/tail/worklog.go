@@ -23,6 +23,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"klogproc/fsop"
@@ -38,11 +39,6 @@ const (
 	worklogAutosaveInterval = 30 * time.Second
 )
 
-type updateRequest struct {
-	FilePath string
-	Value    storage.LogRange
-}
-
 // WorklogRecord provides log reading position info for all configured apps
 type WorklogRecord = map[string]storage.LogRange
 
@@ -54,7 +50,7 @@ type WorklogRecord = map[string]storage.LogRange
 // send to Elastic).
 type Worklog struct {
 	rec            *collections.ConcurrentMap[string, storage.LogRange]
-	updRequests    chan updateRequest
+	updMutex       sync.Mutex
 	storeFilePath  string
 	backupFilePath string
 	initialized    bool
@@ -90,10 +86,8 @@ func (w *Worklog) Init(ctx context.Context) error {
 			}
 		}
 	}
-	w.updRequests = make(chan updateRequest, 2)
 	w.initialized = true
 	w.goAutosave(ctx)
-	w.goReadRequests(ctx)
 	return nil
 }
 
@@ -128,53 +122,49 @@ func (w *Worklog) goAutosave(ctx context.Context) {
 	}()
 }
 
-func (w *Worklog) goReadRequests(ctx context.Context) {
-	go func() {
-		for {
-			select {
-			case req := <-w.updRequests:
-				// Here we process information about inserted log rows.
-				curr := w.rec.Get(req.FilePath)
-				if curr.Inode != req.Value.Inode {
-					log.Warn().
-						Str("file", req.FilePath).
-						Int64("currInode", curr.Inode).
-						Int64("newInode", req.Value.Inode).
-						Msgf("inode of a processed log file has changed - switching")
-				}
-				// In general, the order of inserted chunks (represented by the `curr` variable here)
-				// can be different from their original position in a log file, we cannot just write
-				// any file seek position we get - we must always compare with the farthest written
-				// position.
-				// rules for worklog update:
-				// 1) if inodes differ then write the new record
-				// 2) non-written incoming item always overwrites a written one (to make sure we try
-				//    again from its position)
-				// 3) non-written incoming rewrites the current written no matter how old it is
-				// 4) written incoming item can fix current non-written if its older or of the
-				//    same age
-				// 5) if both are written then only more recent (higher seek) can overwrite
-				//    the current one
-				if curr.Inode != req.Value.Inode ||
-					!curr.Written && curr.SeekStart >= req.Value.SeekStart ||
-					curr.Written && req.Value.SeekEnd >= curr.SeekEnd ||
-					!req.Value.Written && (curr.Written || req.Value.SeekEnd < curr.SeekEnd) {
-					w.rec.Set(req.FilePath, req.Value)
-				}
-			case <-ctx.Done():
-				log.Warn().Msg("worklog stopping to listen for updates due to cancellation")
-				return
-			}
-		}
-	}()
+// shouldReplace decides whether an incoming log range should replace
+// the current one.
+// In general, the order of inserted chunks can be different from their
+// original position in a log file, we cannot just write any file seek
+// position we get - we must always compare with the farthest written
+// position.
+// rules for worklog update:
+//  1. if inodes differ then write the new record
+//  2. non-written incoming item always overwrites a written one (to make sure we try
+//     again from its position)
+//  3. non-written incoming rewrites the current written no matter how old it is
+//  4. written incoming item can fix current non-written if its older or of the
+//     same age
+//  5. if both are written then only more recent (higher seek) can overwrite
+//     the current one
+func shouldReplace(curr, incoming storage.LogRange) bool {
+	return curr.Inode != incoming.Inode ||
+		!curr.Written && curr.SeekStart >= incoming.SeekStart ||
+		curr.Written && incoming.SeekEnd >= curr.SeekEnd ||
+		!incoming.Written && (curr.Written || incoming.SeekEnd < curr.SeekEnd)
+}
+
+// applyUpdate synchronously applies an update request to the worklog.
+// Once it returns, the change is visible via GetData.
+func (w *Worklog) applyUpdate(filePath string, value storage.LogRange) {
+	w.updMutex.Lock()
+	defer w.updMutex.Unlock()
+	curr := w.rec.Get(filePath)
+	if curr.Inode != value.Inode {
+		log.Warn().
+			Str("file", filePath).
+			Int64("currInode", curr.Inode).
+			Int64("newInode", value.Inode).
+			Msgf("inode of a processed log file has changed - switching")
+	}
+	if shouldReplace(curr, value) {
+		w.rec.Set(filePath, value)
+	}
 }
 
 // Close cleans up worklog for safe exit
 func (w *Worklog) Close() {
 	w.save()
-	if w.updRequests != nil {
-		close(w.updRequests)
-	}
 	w.initialized = false
 }
 
@@ -223,10 +213,7 @@ func (w *Worklog) save() error {
 // UpdateFileInfo adds individual app reading position info. Please
 // note that this does not save the worklog.
 func (w *Worklog) UpdateFileInfo(filePath string, logPosition storage.LogRange) {
-	w.updRequests <- updateRequest{
-		FilePath: filePath,
-		Value:    logPosition,
-	}
+	w.applyUpdate(filePath, logPosition)
 }
 
 // ResetFile sets a zero seek and line for a new or an existing file.
@@ -236,15 +223,12 @@ func (w *Worklog) ResetFile(filePath string) (int64, error) {
 	if err != nil {
 		return -1, err
 	}
-	w.updRequests <- updateRequest{
-		FilePath: filePath,
-		Value: storage.LogRange{
-			Inode:     inode,
-			SeekStart: 0,
-			SeekEnd:   0,
-			Written:   true, // otherwise update request won't be accepted
-		},
-	}
+	w.applyUpdate(filePath, storage.LogRange{
+		Inode:     inode,
+		SeekStart: 0,
+		SeekEnd:   0,
+		Written:   true, // otherwise update request won't be accepted
+	})
 	return inode, nil
 }
 
