@@ -28,6 +28,7 @@ import (
 	"klogproc/servicelog/apiguard"
 
 	"klogproc/servicelog/aidetector"
+	"klogproc/servicelog/alpha"
 	"klogproc/servicelog/korpusdb"
 	"klogproc/servicelog/kwords"
 	"klogproc/servicelog/kwords2"
@@ -313,6 +314,16 @@ func (parser *timelineLineParser) ParseLine(s string, lineNum int64) (storage.In
 
 // ------------------------------------
 
+type alphaLineParser struct {
+	lp *alpha.LineParser
+}
+
+func (parser *alphaLineParser) ParseLine(s string, lineNum int64) (storage.InputRecord, error) {
+	return parser.lp.ParseLine(s, lineNum)
+}
+
+// ------------------------------------
+
 // NewLineParser creates a parser for individual lines of a respective appType
 func NewLineParser(appType string, version string, appErrRegister storage.AppErrorRegister) (storage.LineParser, error) {
 	switch appType {
@@ -396,6 +407,8 @@ func NewLineParser(appType string, version string, appErrRegister storage.AppErr
 		return &AIDetectorLineParser{lp: aidetector.NewLineParser(appErrRegister)}, nil
 	case storage.AppTypeTimeline:
 		return &timelineLineParser{lp: &timeline.LineParser{}}, nil
+	case storage.AppTypeAlpha:
+		return &alphaLineParser{lp: alpha.NewLineParser(appErrRegister)}, nil
 	default:
 		return nil, fmt.Errorf("Parser not found for application type %s", appType)
 	}

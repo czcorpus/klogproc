@@ -18,6 +18,7 @@ import (
 	"fmt"
 
 	"klogproc/servicelog/aidetector"
+	"klogproc/servicelog/alpha"
 	"klogproc/servicelog/apiguard"
 	apiguardKontext018 "klogproc/servicelog/apiguard-kontext018"
 	apiguardKwords "klogproc/servicelog/apiguard-kwords"
@@ -176,6 +177,8 @@ func GetStaticLogTransformer(
 		return &aidetector.Transformer{}, nil
 	case storage.AppTypeTimeline:
 		return timeline.NewTransformer(timeline.DefaultMaxGap), nil
+	case storage.AppTypeAlpha:
+		return alpha.NewTransformer(anonymousUsers), nil
 	default:
 		return nil, fmt.Errorf("cannot find log transformer for app type %s", appType)
 	}
